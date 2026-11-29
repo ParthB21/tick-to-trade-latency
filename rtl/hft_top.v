@@ -217,7 +217,7 @@ module hft_top #(
     wire [7:0] size    = 8'd1 << sw[4:3];
     wire [8:0] max_pos = BASE_MAX_POS << sw[8:7];
     wire [2:0] skew_k  = sw[2] ? SKEW_K[2:0] : 3'd0;
-    wire signed [9:0]  position;
+    wire signed [9:0]  position, position_next;
     wire signed [23:0] pnl;
 
     strategy u_strategy (
@@ -237,7 +237,7 @@ module hft_top #(
         .clk(clk), .resetn(resetn),
         .fill_valid(fill_valid), .fill_side(fill_side), .fill_px(fill_px), .fill_qty(fill_qty),
         .best_bid(best_bid), .bid_valid(bid_valid), .best_ask(best_ask), .ask_valid(ask_valid),
-        .position(position), .pnl(pnl)
+        .position(position), .position_next(position_next), .pnl(pnl)
     );
 
     wire       order_valid, our_bid_live, our_ask_live, killed;
@@ -249,7 +249,7 @@ module hft_top #(
         .quote_valid(quote_valid), .quote_ok(quote_ok),
         .quote_bid_px(quote_bid_px), .quote_ask_px(quote_ask_px), .quote_size(quote_size),
         .best_bid(best_bid), .bid_valid(bid_valid), .best_ask(best_ask), .ask_valid(ask_valid),
-        .position(position), .max_pos(max_pos), .max_size(MAX_SIZE[7:0]),
+        .position(position_next), .max_pos(max_pos), .max_size(MAX_SIZE[7:0]),
         .order_valid(order_valid), .our_bid_live(our_bid_live), .our_bid_px(our_bid_px),
         .our_ask_live(our_ask_live), .our_ask_px(our_ask_px), .our_size(our_size),
         .killed(killed), .reject(reject)

@@ -45,7 +45,7 @@ module hft_system_tb;
 
     // ---------------- per-message log, from internal signals ----------------
     integer fout, seq = 0, kb_rows = 0, fills = 0, keyboard_msgs = 0;
-    reg     src;
+    reg     src, quoted = 0;
     integer idx, fside, fpx, fqty, bb, ba;
 
     always @(posedge clk) begin
@@ -58,7 +58,9 @@ module hft_system_tb;
             fside = dut.fill_side; fpx = dut.fill_px; fqty = dut.fill_qty;
             fills = fills + 1;
         end
-        if (dut.order_valid && !dut.killed) begin // done + 3: the risk gate's new quotes
+        // done + 3, one cycle after the risk gate's order_valid: the registered P&L
+        // (1 cycle behind position and cash) then includes this message's fill
+        if (quoted) begin
             bb = dut.bid_valid ? dut.best_bid : -1;
             ba = dut.ask_valid ? dut.best_ask : -1;
             $fdisplay(fout, "%0d %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d", seq, src, idx, bb, ba,
@@ -67,6 +69,7 @@ module hft_system_tb;
             seq = seq + 1;
             if (src) begin kb_rows = kb_rows + 1; keyboard_msgs = keyboard_msgs + 1; end
         end
+        quoted = dut.order_valid && !dut.killed;
     end
 
     // ---------------- PS/2 keyboard model ----------------

@@ -17,8 +17,8 @@
 // Kill: the first cycle kill_sw is high, killed latches, both sides go
 // not-live and order_valid pulses (the cancel). Only reset clears killed.
 //
-// best_bid/best_ask are read live, 2 cycles after the book's done pulse.
-// The book cannot change again for at least 6 more cycles (8 cycles/message),
+// best_bid/best_ask are read live, 1 cycle after the book's done pulse.
+// The book cannot change again for at least 7 more cycles (8 cycles/message),
 // so they are the same values the strategy saw.
 module risk_gate (
     input             clk,
@@ -36,7 +36,7 @@ module risk_gate (
     input      [5:0]  best_ask,
     input             ask_valid,
 
-    input  signed [9:0] position,
+    input  signed [9:0] position,         // including this message's fill (pnl_tracker position_next)
     input      [8:0]  max_pos,
     input      [7:0]  max_size,
 

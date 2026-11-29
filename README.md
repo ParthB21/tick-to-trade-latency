@@ -2,7 +2,7 @@
 
 A small electronic market maker on a DE1-SoC FPGA. A ROM holds 1000 recorded market
 messages. The chip replays them through an order book, works out a two-sided quote,
-checks it against risk limits, and sends it out, all in 7 to 8 clock cycles (140 to 160 ns
+checks it against risk limits, and sends it out, all in 6 to 7 clock cycles (120 to 140 ns
 at 50 MHz). The order book and our quotes are drawn live on a VGA monitor.
 
 ```
@@ -53,9 +53,9 @@ One 32-bit ROM word per message:
 
 | File | What it does |
 |---|---|
-| `strategy.v` | Market-making quote. On each `done` it snapshots the top of book and our position, takes the mid, and quotes `floor(mid) - half_spread - skew` and `ceil(mid) + half_spread - skew`, clamped to 0..63. `skew = position * skew_k / 8` ticks (a multiplier, rounded toward zero), so when we are long both quotes drop and we sell more easily. Works in half-ticks (`bid + ask`) so there are no fractions. Signed 12-bit maths so a quote below 0 clamps to 0 instead of wrapping. 2 cycles. |
+| `strategy.v` | Market-making quote. On each `done` it reads the top of book and our position, takes the mid, and quotes `floor(mid) - half_spread - skew` and `ceil(mid) + half_spread - skew`, clamped to 0..63. `skew = position * skew_k / 8` ticks (a multiplier, rounded toward zero), so when we are long both quotes drop and we sell more easily. Works in half-ticks (`bid + ask`) so there are no fractions. Signed 12-bit maths so a quote below 0 clamps to 0 instead of wrapping. 1 cycle: the quote is registered on `done` itself. |
 | `risk_gate.v` | Checks each side of the quote in parallel: size limit, position limits, and that it doesn't cross the market. A side that fails is pulled, the other can still go out. Kill switch latches until reset and pulls both sides. Sticky reject flags for the LEDs. 1 cycle. |
-| `pnl_tracker.v` | Position and P&L accumulators. Each fill adds or subtracts shares and `px * qty` cash; P&L = cash + position x mark, where the mark is the floor of the mid. Feeds position back to the strategy (skew) and the risk gate (limits). |
+| `pnl_tracker.v` | Position and P&L accumulators. Each fill adds or subtracts shares and `px * qty` cash; P&L = cash + position x mark, where the mark is the floor of the mid. Feeds position back to the strategy (skew) and `position_next` (position including a fill in this cycle) to the risk gate (limits), so the limits use the position after this message's fill. |
 | `dashboard.v` | Draws the book on VGA as a ladder: one row pair per price, green bars for bids, red for asks, yellow markers for our quotes. Below it, `POS +ddd` in white and `PNL +ddddd` in green (red when negative). It repaints every pixel continuously instead of erasing, so old bars and digits disappear on their own. A full frame takes 1.5 ms. |
 | `font_rom.v` | 5x7 glyphs for the digits, `+`, `-` and the letters of POS / PNL. Drawn 2x on screen. |
 | `bin2bcd.v` | Binary to decimal digits by shift-and-add-3, one bit per clock (no divider). |
@@ -91,14 +91,16 @@ sim/run_all.sh
 ```
 
 This regenerates the vectors, runs the strategy, risk gate, P&L tracker, dashboard and
-full-board testbenches, then runs `e2e.py`. Output goes to `sim/out/`. Current results:
+full-board testbenches, then runs `e2e.py` and the four full-system runs (`hft_system_tb`
+against `system_model.py`). Output goes to `sim/out/`. Current results:
 
-- strategy: 221 vectors pass (including inventory skew at +-511/-512), 2-cycle latency checked on each
+- strategy: 225 vectors pass (including inventory skew at +-511/-512), 1-cycle latency checked on each
 - risk gate: 244 cycles pass, every reject flag exercised
 - P&L tracker: 521 cycles pass, position reaching +-510
 - dashboard: 3 frames (negative, clamped, zero and -512 values) match pixel for pixel
 - full board: 1000/1000 orders and 76,800/76,800 frame pixels match the Python chain
-- tick-to-trade: 7 to 8 cycles; the first message after reset takes 1028 because of the RAM clear
+- full system: 1010/1010 messages match at half-spread 1, half-spread 0 and with skew on, plus the 17-message board demo
+- tick-to-trade: 6 to 7 cycles; the first message after reset takes 2051 because of the RAM clear
 
 **ModelSim**, from `sim/`:
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the trading-side tests with Icarus Verilog (brew install icarus-verilog).
+# Runs the trading-side tests and the full-system tests with Icarus Verilog (brew install icarus-verilog).
 # Same testbenches as the ModelSim .do scripts. Exits non-zero on any failure.
 set -e
 cd "$(dirname "$0")"
@@ -30,3 +30,28 @@ run hft_top   ../rtl/market_rom.v ../rtl/feed_handler.v ../rtl/prio_enc64.v ../r
               ../rtl/bin2bcd_comb.v ../rtl/order_entry.v ../rtl/book_cursor.v \
               ../rtl/hft_top.v ../tb/mocks/vga_adapter.v ../tb/hft_top_tb.v
 python3 ../python/e2e.py ../mem/market_data.hex out
+
+# Full system (hft_top + typed PS/2 frames) vs python/system_model.py, same runs as run_m2_checks.ps1
+SYS_RTL="../rtl/market_rom.v ../rtl/feed_handler.v ../rtl/prio_enc64.v ../rtl/order_book.v ../rtl/seg7.v
+         ../rtl/sync2.v ../rtl/strategy.v ../rtl/risk_gate.v ../rtl/pnl_tracker.v
+         ../rtl/font_rom.v ../rtl/bin2bcd.v ../rtl/dashboard.v
+         ../rtl/order_arbiter.v ../rtl/matching_engine.v ../rtl/ps2_rx.v ../rtl/kb_decoder.v
+         ../rtl/bin2bcd_comb.v ../rtl/order_entry.v ../rtl/book_cursor.v ../rtl/hft_top.v
+         ../tb/mocks/vga_adapter.v ../tb/hft_system_tb.v"
+system() {  # name, market hex, keyboard script, model options, testbench parameters...
+    name=$1; market=$2; script=$3; opts=$4; shift 4
+    kbhex=$BUILD/sys_kb_$name.hex
+    python3 ../python/system_model.py "$market" "$script" "$BUILD/sys_exp_$name.txt" $opts --kb-hex "$kbhex"
+    params=""
+    for p in "MARKET_HEX=\"$market\"" "KB_HEX=\"$kbhex\"" "OUT_FILE=\"$BUILD/sys_out_$name.txt\"" "$@"; do
+        params="$params -Phft_system_tb.$p"
+    done
+    iverilog -g2005 -Wno-timescale -o "$BUILD/sys_$name.vvp" $params $SYS_RTL
+    vvp -n "$BUILD/sys_$name.vvp" | grep -E 'done at|FAIL|TIMEOUT'
+    python3 ../python/sys_compare.py "$BUILD/sys_exp_$name.txt" "$BUILD/sys_out_$name.txt" | tee "$BUILD/sys_$name.log"
+    grep -q '^PASS' "$BUILD/sys_$name.log"
+}
+system hs1  ../mem/market_data.hex kb_script.txt     "--hs 1"
+system hs0  ../mem/market_data.hex kb_script.txt     "--hs 0" HS=0
+system skew ../mem/market_data.hex kb_script.txt     "--hs 1 --skew-k 2" SKEW=1
+system demo ../mem/test_small.hex  kb_demo_small.txt "--hs 1"

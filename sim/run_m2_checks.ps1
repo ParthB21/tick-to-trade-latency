@@ -26,7 +26,7 @@ $rtl = "../rtl/market_rom.v","../rtl/feed_handler.v","../rtl/prio_enc64.v","../r
        "../rtl/sync2.v","../rtl/strategy.v","../rtl/risk_gate.v","../rtl/pnl_tracker.v",
        "../rtl/font_rom.v","../rtl/bin2bcd.v","../rtl/dashboard.v",
        "../rtl/order_arbiter.v","../rtl/matching_engine.v","../rtl/ps2_rx.v","../rtl/kb_decoder.v",
-       "../rtl/bin2bcd_comb.v","../rtl/order_entry.v","../rtl/book_cursor.v","../rtl/hft_top.v",
+       "../rtl/bin2bcd_comb.v","../rtl/order_entry.v","../rtl/book_cursor.v","../rtl/latency_counter.v","../rtl/hft_top.v",
        "../tb/mocks/vga_adapter.v"
 
 # ---- Pierce's blocks ----
@@ -44,6 +44,7 @@ Run-Sim "feed + book, 1000 messages" @("../rtl/market_rom.v","../rtl/feed_handle
 python ../python/compare.py expected.txt sim_out.txt
 Run-Sim "matching engine" @("../rtl/matching_engine.v","../tb/matching_engine_tb.v") "work.matching_engine_tb" @()
 Run-Sim "order arbiter" @("../rtl/order_arbiter.v","../tb/order_arbiter_tb.v") "work.order_arbiter_tb" @()
+Run-Sim "latency counter" @("../rtl/latency_counter.v","../tb/latency_counter_tb.v") "work.latency_counter_tb" @()
 Run-Sim "keyboard path" @("../rtl/ps2_rx.v","../rtl/kb_decoder.v","../rtl/bin2bcd_comb.v","../rtl/order_entry.v","../tb/order_entry_tb.v") "work.order_entry_tb" @()
 Run-Sim "hft_top (Pierce's e2e)" ($rtl + "../tb/hft_top_tb.v") "work.hft_top_tb" @()
 python ../python/e2e.py ../mem/market_data.hex out

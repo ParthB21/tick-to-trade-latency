@@ -6,7 +6,8 @@
 //   3. Measures tick-to-trade: msg_start (feed latches a message) -> order_valid.
 //   4. After the feed ends, waits two full VGA frames and dumps the frame buffer
 //      to out/frame.hex (python/e2e.py compares it pixel by pixel).
-//   5. Checks the HEX digits and the kill switch through the real synchroniser.
+//   5. Checks the HEX digits (final: last / min / max latency, the same numbers as step 3,
+//      and KEY[2] clearing them) and the kill switch through the real synchroniser.
 `timescale 1ns/1ps
 module hft_top_tb;
     parameter MARKET_HEX = "../mem/market_data.hex";
@@ -38,14 +39,17 @@ module hft_top_tb;
         .PS2_CLK(1'b1), .PS2_DAT(1'b1)                      // keyboard idle (M2)
     );
 
-    // expected HEX patterns, decoded with the tb's own (simulation-only) / and %
-    wire [3:0] bid_tens = dut.our_bid_px / 10, bid_ones = dut.our_bid_px % 10;
-    wire [3:0] ask_tens = dut.our_ask_px / 10, ask_ones = dut.our_ask_px % 10;
-    wire [6:0] exp_hex5, exp_hex4, exp_hex3, exp_hex2;
-    seg7 e5 (.d({1'b0, bid_tens}), .seg(exp_hex5));
-    seg7 e4 (.d({1'b0, bid_ones}), .seg(exp_hex4));
-    seg7 e3 (.d({1'b0, ask_tens}), .seg(exp_hex3));
-    seg7 e2 (.d({1'b0, ask_ones}), .seg(exp_hex2));
+    // expected HEX patterns (final: last / min / max latency in cycles, measured by this tb),
+    // decoded with the tb's own (simulation-only) / and %
+    reg  [3:0] ed5, ed4, ed3, ed2, ed1, ed0;
+    wire [6:0] exp_hex5, exp_hex4, exp_hex3, exp_hex2, exp_hex1, exp_hex0;
+    seg7 e5 (.d({1'b0, ed5}), .seg(exp_hex5));
+    seg7 e4 (.d({1'b0, ed4}), .seg(exp_hex4));
+    seg7 e3 (.d({1'b0, ed3}), .seg(exp_hex3));
+    seg7 e2 (.d({1'b0, ed2}), .seg(exp_hex2));
+    seg7 e1 (.d({1'b0, ed1}), .seg(exp_hex1));
+    seg7 e0 (.d({1'b0, ed0}), .seg(exp_hex0));
+    localparam [6:0] SEG_DASH = 7'b0111111;
 
     // ---------------- order log + latency ----------------
     integer fout, lat, lat_first, lat_min, lat_max, orders, cycle, frames, errors;
@@ -91,12 +95,28 @@ module hft_top_tb;
         $writememh("out/frame.hex", dut.VGA.fb);
         $fclose(fout);
 
-        if ({HEX5, HEX4} !== (dut.our_bid_live ? {exp_hex5, exp_hex4} : {2{7'b0111111}}) ||
-            {HEX3, HEX2} !== (dut.our_ask_live ? {exp_hex3, exp_hex2} : {2{7'b0111111}})) begin
+        // HEX5-4 = last message, HEX3-2 = minimum, HEX1-0 = maximum (the first message after
+        // reset waits for the RAM clear and is not counted, by the hardware or by this tb)
+        ed5 = lat / 10;     ed4 = lat % 10;
+        ed3 = lat_min / 10; ed2 = lat_min % 10;
+        ed1 = lat_max / 10; ed0 = lat_max % 10;
+        #1;
+        if ({HEX5, HEX4, HEX3, HEX2, HEX1, HEX0} !==
+            {exp_hex5, exp_hex4, exp_hex3, exp_hex2, exp_hex1, exp_hex0}) begin
             errors = errors + 1;
-            $display("FAIL HEX: bid %b@%0d ask %b@%0d shows %b %b %b %b",
-                     dut.our_bid_live, dut.our_bid_px, dut.our_ask_live, dut.our_ask_px,
-                     HEX5, HEX4, HEX3, HEX2);
+            $display("FAIL HEX latency: expected last %0d min %0d max %0d, counter has %0d %0d %0d",
+                     lat, lat_min, lat_max, dut.lat_last, dut.lat_min, dut.lat_max);
+        end else
+            $display("HEX shows latency %0d%0d %0d%0d %0d%0d (last / min / max cycles)",
+                     ed5, ed4, ed3, ed2, ed1, ed0);
+
+        KEY[2] = 1'b0;                                      // KEY[2]: clear the latency statistics
+        repeat (5) @(posedge clk);
+        KEY[2] = 1'b1;
+        repeat (5) @(posedge clk);
+        if ({HEX5, HEX4, HEX3, HEX2, HEX1, HEX0} !== {6{SEG_DASH}}) begin
+            errors = errors + 1;
+            $display("FAIL HEX latency clear: KEY[2] did not blank the latency");
         end
 
         SW[9] = 1'b1;                                       // kill
@@ -112,7 +132,7 @@ module hft_top_tb;
             $display("FAIL kill latch: released when the switch went down");
         end
 
-        if (errors == 0) $display("PASS hft_top: HEX and kill switch checks");
+        if (errors == 0) $display("PASS hft_top: HEX latency and kill switch checks");
         else             $display("FAIL hft_top: %0d errors", errors);
         $finish;
     end

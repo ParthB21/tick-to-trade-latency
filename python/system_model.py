@@ -28,10 +28,12 @@ Keyboard script (one command per line, Enter is added at the end of each line):
   keys: digits, B S A X C T, space;  ! = Esc, < = Backspace, ~ = keypad Enter
 
 Timing inside one message, matching the hardware (book done = cycle d):
-  d    book applies the message; strategy snapshots best bid/ask AND position (before this fill)
-  d+1  matching engine: trade vs the quote resting before this message -> fill
-  d+2  P&L has the new position; risk gate checks the quote with the NEW position
-  d+3  order_valid: new quotes, matching engine reloads its remaining size
+  d    book applies the message; strategy registers its quote from best bid/ask AND position
+       (before this fill)
+  d+1  matching engine: trade vs the quote resting before this message -> fill; risk gate
+       checks the quote with the NEW position (pnl_tracker position_next includes the fill)
+  d+2  order_valid: new quotes, matching engine reloads its remaining size; P&L has the
+       new position
 
 Usage:
   python system_model.py ../mem/market_data.hex ../sim/kb_script.txt ../sim/sys_expected.txt

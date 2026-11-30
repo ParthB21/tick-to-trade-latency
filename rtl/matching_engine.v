@@ -20,7 +20,7 @@
 // (no market impact), which is the usual assumption when replaying recorded data.
 //
 // Timing: trade_valid (= book done) -> fill_valid one cycle later. The risk gate's
-// next order_valid comes 3 cycles after the book's done, so the check always uses
+// next order_valid comes 2 cycles after the book's done, so the check always uses
 // the quote that was resting BEFORE this market message, which is what a real
 // exchange would do. Datapath only (comparators + subtractors + registers), no FSM.
 module matching_engine (

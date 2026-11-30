@@ -7,10 +7,12 @@
 //                                                       | fills          | position
 //                                                       +-> P&L tracker -+ (also skew)
 // The live book, our quotes, position and P&L are on VGA (dashboard), risk status on the LEDs.
-// M2 (Parth): order arbiter, PS/2 order entry, matching engine, entry + fills HEX views,
-// HEX digits through bin2bcd_comb instead of / and %.
+// M2 (Parth): order arbiter, PS/2 order entry, matching engine.
 // M2 (Pierce): P&L tracker feeding position back to the strategy (skew) and the risk gate
 // (limits), position and P&L text on VGA.
+// Final (Parth): tick-to-trade latency counter on the HEX displays. Everything the old HEX
+// views showed (quotes, book, depth, typed order, fills) is on the VGA panel, so the HEX
+// displays now show only the latency.
 //
 // vga_adapter is the course-provided VGA core (vga_adapter.v, vga_controller.v,
 // vga_address_translator.v, vga_pll.v), used unmodified, with a black 320x240
@@ -19,8 +21,7 @@
 // Controls
 //   KEY[0]   reset
 //   KEY[1]   step: one market message per press (when SW[1:0] = 00)
-//   KEY[2]   HEX view: bot -> market -> bid depth -> ask depth -> entry -> fills -> bot ...
-//            (any keyboard key except the arrows jumps to the entry view)
+//   KEY[2]   clear the latency statistics (last / min / max) without resetting the market
 //   PS/2     order entry: B<price> <qty>Enter, S<price> <qty>Enter, X<id>Enter, T<id> <qty>Enter
 //   arrows   VGA cursor: off after reset; the first arrow starts it from the middle (level 32).
 //            up/down move to the next bar above/below;
@@ -33,16 +34,10 @@
 //   SW[6:5]  half-spread: 0..3 ticks either side of the mid
 //   SW[8:7]  max |position|: 4 / 8 / 16 / 32
 //   SW[9]    kill switch (latches until reset)
-// Displays (KEY[2] cycles; starts in bot view, and the view is kept across reset)
-//   bot view      : HEX5-4 our bid price, HEX3-2 our ask price ("--" = side not live), HEX1-0 blank
-//   market view   : HEX5-4 market best bid, HEX3-2 market best ask ("--" = side empty),
-//                   HEX1-0 messages processed (last 2 digits)
-//   bid depth view: HEX5-4 best bid price, HEX3-0 total shares at the best bid
-//   ask depth view: HEX5-4 best ask price, HEX3-0 total shares at the best ask
-//   entry view    : what is being typed (b/S/C/t, then P price / q qty / d id, digits),
-//                   "b d 0007" = sent, order ID 7;  "Err" = rejected
-//   fills view    : HEX5 b (we bought) / S (we sold) for the last fill, HEX4-3 its price,
-//                   HEX2-0 number of fills (last 3 digits);  "F-----" = no fills yet
+// HEX displays: tick-to-trade latency in clock cycles (1 cycle = 20 ns at 50 MHz),
+// measured from msg_start (a market message is read) to order_valid (our order leaves the
+// risk gate):   HEX5-4 last message   HEX3-2 minimum   HEX1-0 maximum   e.g. "07 06 07"
+//   "------" until the first message is measured (and after KEY[2]); 99 means 99 or more.
 //   LEDR[9] killed   LEDR[8] feed finished   LEDR[7] ask live   LEDR[6] bid live
 //   LEDR[5:0] reject flags: 5 cross, 4 short limit, 3 long limit, 2 size, 0 kill (sticky until
 //             reset); 1 quote not ok (book one-sided) is live: on only while the book is one-sided
@@ -72,12 +67,12 @@ module hft_top #(
     wire [9:0] sw;
     sync2 #(.WIDTH(12)) u_sync (.clk(clk), .d({KEY[1:0], SW}), .q({key_s, sw}));
 
-    // ---------------- KEY[2] view and KEY[3] data set (Parth) ----------------
+    // ---------------- KEY[2] latency clear and KEY[3] data set (Parth) ----------------
     wire [1:0] key23_s;
     sync2 #(.WIDTH(2)) u_sync_k23 (.clk(clk), .d(KEY[3:2]), .q(key23_s));
     reg  [1:0] key23_prev = 2'b11;                     // "pressed" at power-up: no false press
     always @(posedge clk) key23_prev <= ~key23_s;
-    wire view_press = ~key23_s[0] & ~key23_prev[0];    // one pulse per KEY[2] press
+    wire lat_clear  = ~key23_s[0] & ~key23_prev[0];    // one pulse per KEY[2] press
     wire data_press = ~key23_s[1] & ~key23_prev[1];    // one pulse per KEY[3] press
 
     reg       use_test = 1'b0;                         // 0 = 1000-message market, 1 = 13-message test
@@ -139,11 +134,7 @@ module hft_top #(
     wire [2:0]  feed_state, book_state;
     wire        q_side;
     wire [5:0]  q_level;
-    reg  [2:0]  view = 3'd0;                           // 0 bot, 1 market, 2 bid depth, 3 ask depth,
-                                                       // 4 entry, 5 fills
-    wire        depth_side  = (view == 3'd3);          // 0 = bid, 1 = ask
-    wire [5:0]  depth_level = depth_side ? best_ask : best_bid;
-    wire [12:0] depth_qty;
+    wire [12:0] q2_qty_unused;                         // second read port: was the HEX depth view
 
     feed_handler u_feed (
         .clk(clk), .resetn(resetn), .go(go),
@@ -176,10 +167,8 @@ module hft_top #(
     );
 
     // ---------------- arrow-key book cursor (Pierce, M2): shown on the VGA ladder ----------------
-    localparam K_FIRST_ARROW = 5'd18;                  // kb_decoder: 18 = up, 19 = down
     wire [5:0] cursor;
     wire       cursor_active;
-    wire       arrow_key = (key_code >= K_FIRST_ARROW);
     book_cursor u_cursor (
         .clk(clk), .resetn(resetn), .key_valid(key_valid), .key_code(key_code),
         .bid_mask(bid_mask), .ask_mask(ask_mask),
@@ -206,7 +195,7 @@ module hft_top #(
         .bid_mask(bid_mask), .ask_mask(ask_mask),
         .trade_valid(trade_valid), .trade_side(trade_side), .trade_price(trade_price), .trade_qty(trade_qty),
         .q_side(q_side), .q_level(q_level), .q_qty(q_qty),
-        .q2_side(depth_side), .q2_level(depth_level), .q2_qty(depth_qty),
+        .q2_side(1'b0), .q2_level(6'd0), .q2_qty(q2_qty_unused),     // not used any more
         .state_out(book_state)
     );
 
@@ -217,7 +206,7 @@ module hft_top #(
     wire [7:0] size    = 8'd1 << sw[4:3];
     wire [8:0] max_pos = BASE_MAX_POS << sw[8:7];
     wire [2:0] skew_k  = sw[2] ? SKEW_K[2:0] : 3'd0;
-    wire signed [9:0]  position;
+    wire signed [9:0]  position, position_next;
     wire signed [23:0] pnl;
 
     strategy u_strategy (
@@ -237,7 +226,7 @@ module hft_top #(
         .clk(clk), .resetn(resetn),
         .fill_valid(fill_valid), .fill_side(fill_side), .fill_px(fill_px), .fill_qty(fill_qty),
         .best_bid(best_bid), .bid_valid(bid_valid), .best_ask(best_ask), .ask_valid(ask_valid),
-        .position(position), .pnl(pnl)
+        .position(position), .position_next(position_next), .pnl(pnl)
     );
 
     wire       order_valid, our_bid_live, our_ask_live, killed;
@@ -249,7 +238,7 @@ module hft_top #(
         .quote_valid(quote_valid), .quote_ok(quote_ok),
         .quote_bid_px(quote_bid_px), .quote_ask_px(quote_ask_px), .quote_size(quote_size),
         .best_bid(best_bid), .bid_valid(bid_valid), .best_ask(best_ask), .ask_valid(ask_valid),
-        .position(position), .max_pos(max_pos), .max_size(MAX_SIZE[7:0]),
+        .position(position_next), .max_pos(max_pos), .max_size(MAX_SIZE[7:0]),
         .order_valid(order_valid), .our_bid_live(our_bid_live), .our_bid_px(our_bid_px),
         .our_ask_live(our_ask_live), .our_ask_px(our_ask_px), .our_size(our_size),
         .killed(killed), .reject(reject)
@@ -299,55 +288,40 @@ module hft_top #(
         .VGA_BLANK_N(VGA_BLANK_N), .VGA_SYNC_N(VGA_SYNC_N), .VGA_CLK(VGA_CLK)
     );
 
-    // ---------------- HEX: our quote prices in decimal ----------------
-    // 0..63 to two digits with comparators (no divider)
-    function [7:0] to_decimal(input [5:0] v);
+    // ---------------- tick-to-trade latency (Parth, final) ----------------
+    // Cycles from msg_start (feed reads a message) to order_valid (our order leaves the risk gate).
+    wire [6:0] lat_last, lat_min, lat_max;
+    wire       lat_valid;
+
+    latency_counter u_lat (
+        .clk(clk), .resetn(resetn), .clear(lat_clear),
+        .book_ready(book_ready), .msg_start(msg_start), .f_done(f_done), .order_valid(order_valid),
+        .lat_last(lat_last), .lat_min(lat_min), .lat_max(lat_max), .lat_valid(lat_valid)
+    );
+
+    // ---------------- HEX: last / min / max latency in cycles ----------------
+    // 0..127 to two decimal digits with comparators (no divider); 99 or more shows 99
+    function [9:0] two_digits(input [6:0] v);
         reg [3:0] tens;
-        reg [5:0] ones;
+        reg [6:0] ones;
         begin
-            tens = (v >= 6'd60) ? 4'd6 : (v >= 6'd50) ? 4'd5 : (v >= 6'd40) ? 4'd4 :
-                   (v >= 6'd30) ? 4'd3 : (v >= 6'd20) ? 4'd2 : (v >= 6'd10) ? 4'd1 : 4'd0;
-            ones = v - tens * 6'd10;               // constant multiply, not a divider
-            to_decimal = {tens, ones[3:0]};
+            if (v > 7'd99) begin
+                tens = 4'd9; ones = 7'd9;
+            end else begin
+                tens = (v >= 7'd90) ? 4'd9 : (v >= 7'd80) ? 4'd8 : (v >= 7'd70) ? 4'd7 :
+                       (v >= 7'd60) ? 4'd6 : (v >= 7'd50) ? 4'd5 : (v >= 7'd40) ? 4'd4 :
+                       (v >= 7'd30) ? 4'd3 : (v >= 7'd20) ? 4'd2 : (v >= 7'd10) ? 4'd1 : 4'd0;
+                ones = v - tens * 7'd10;           // constant multiply, not a divider
+            end
+            two_digits = {1'b0, tens, 1'b0, ones[3:0]};   // two 5-bit seg7 codes
         end
     endfunction
 
-    // HEX digit codes are 5 bits (seg7.v): 0..9, 10 dash, 15 blank, 16+ letters
-    localparam [4:0] C_DASH = 5'd10, C_BLANK = 5'd15, C_b = 5'd16, C_S = 5'd17, C_F = 5'd25;
-    localparam [9:0] DASH2 = {C_DASH, C_DASH}, BLANK2 = {C_BLANK, C_BLANK};
-    function [9:0] two(input [7:0] d); two = {1'b0, d[7:4], 1'b0, d[3:0]}; endfunction
+    // HEX digit codes are 5 bits (seg7.v): 0..9, 10 dash
+    localparam [4:0] C_DASH = 5'd10;
 
-    wire [7:0] bid_dec = to_decimal(our_bid_px);
-    wire [7:0] ask_dec = to_decimal(our_ask_px);
-
-    // ---------------- Parth's views (KEY[2] cycles; a keyboard key jumps to the entry view) ----------------
-    always @(posedge clk) begin                        // not reset: view survives KEY[0]
-        if (key_valid && !arrow_key) view <= 3'd4;     // arrows only move the VGA cursor
-        else if (view_press) view <= (view == 3'd5) ? 3'd0 : view + 3'd1;
-    end
-
-    // market view: the order book's best bid / ask and the message count
-    wire [9:0]  mkt_bid = bid_valid ? two(to_decimal(best_bid)) : DASH2;
-    wire [9:0]  mkt_ask = ask_valid ? two(to_decimal(best_ask)) : DASH2;
-    wire [19:0] cnt_bcd, qty_bcd, fills_bcd;
-    bin2bcd_comb u_cnt   (.bin({3'd0, msg_count}), .bcd(cnt_bcd));       // shift-and-add-3, no divider
-    bin2bcd_comb u_qty   (.bin({1'b0, depth_qty}), .bcd(qty_bcd));
-    bin2bcd_comb u_fills (.bin(fill_count[13:0]),  .bcd(fills_bcd));
-
-    reg [29:0] codes;                                  // HEX5..HEX0, 5 bits each
-    always @* begin
-        case (view)
-            3'd0: codes = {our_bid_live ? two(bid_dec) : DASH2, our_ask_live ? two(ask_dec) : DASH2, BLANK2};
-            3'd1: codes = {mkt_bid, mkt_ask, 1'b0, cnt_bcd[7:4], 1'b0, cnt_bcd[3:0]};
-            3'd2,
-            3'd3: codes = {depth_side ? mkt_ask : mkt_bid,
-                           1'b0, qty_bcd[15:12], 1'b0, qty_bcd[11:8], 1'b0, qty_bcd[7:4], 1'b0, qty_bcd[3:0]};
-            3'd4: codes = entry_disp;
-            default: codes = (fill_count == 16'd0) ? {C_F, {5{C_DASH}}}
-                           : {fill_side ? C_S : C_b, two(to_decimal(fill_px)),
-                              1'b0, fills_bcd[11:8], 1'b0, fills_bcd[7:4], 1'b0, fills_bcd[3:0]};
-        endcase
-    end
+    wire [29:0] codes = lat_valid ? {two_digits(lat_last), two_digits(lat_min), two_digits(lat_max)}
+                                  : {6{C_DASH}};       // HEX5..HEX0, 5 bits each
 
     seg7 h5 (.d(codes[29:25]), .seg(HEX5));
     seg7 h4 (.d(codes[24:20]), .seg(HEX4));

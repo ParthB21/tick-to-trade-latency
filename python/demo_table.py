@@ -1,14 +1,17 @@
 """
-Prints what the board's HEX displays should show at every step of a demo, from the
-system model. Use it to check the board during the demo (and as a slide table).
+Prints what the board should show at every step of a demo, from the system model.
+Use it to check the board during the demo (and as a slide table). Since the final
+milestone the HEX displays show the latency, so read these values on the VGA status
+panel: market -> line 1 (BOOK), bot -> line 2 (BOT), fills -> line 3 (FILLS / LAST),
+entry -> line 4 (KEYS).
 
   python demo_table.py ../mem/test_small.hex ../sim/kb_demo_small.txt [--hs 1] [--size 2]
 
 Columns: what you do | market view | bot view | fills view | entry view
-  market : best bid, best ask, ROM messages processed (last 2 digits)  (KEY[2] once from bot view)
-  bot    : our bid, our ask ("--" = not live)                          (start-up view)
-  fills  : b/S last fill side, its price, number of fills              (KEY[2] 5 times)
-  entry  : after typing: letter + d + order ID, or Err                 (any key jumps here)
+  market : best bid, best ask, ROM messages processed (last 2 digits)
+  bot    : our bid, our ask ("--" = not live)
+  fills  : b/S last fill side, its price, number of fills
+  entry  : after typing: letter + d + order ID, or Err
 """
 import argparse
 from msgfmt import END, read_hex, unpack

@@ -906,4 +906,5 @@ set_global_assignment -name VERILOG_FILE ../rtl/kb_decoder.v
 set_global_assignment -name VERILOG_FILE ../rtl/bin2bcd_comb.v
 set_global_assignment -name VERILOG_FILE ../rtl/order_entry.v
 set_global_assignment -name VERILOG_FILE ../rtl/book_cursor.v
+set_global_assignment -name VERILOG_FILE ../rtl/latency_counter.v
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top

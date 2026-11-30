@@ -2,14 +2,14 @@
 // Measures tick-to-trade on the board: clock cycles from a market message being read
 // (the feed handler's msg_start) to our order leaving the risk gate (order_valid).
 // Same definition as tb/hft_top_tb.v, so the board shows the number the simulation reports
-// (7 or 8 cycles = 140-160 ns at 50 MHz). Keeps the last, the minimum and the maximum.
+// (6 or 7 cycles = 120-140 ns at 50 MHz). Keeps the last, the minimum and the maximum.
 //
 // How it works (3-state FSM)
 //   IDLE       : wait for msg_start. Count = 0 on that cycle.
 //   WAIT_DONE  : count every cycle until the order book finishes THIS feed message (f_done,
 //                which the arbiter gives only to the feed, never for a keyboard message).
 //   WAIT_ORDER : keep counting; the next order_valid is the order made from this message
-//                (the strategy + risk gate answer 3 cycles after the book's done).
+//                (the strategy + risk gate answer 2 cycles after the book's done).
 //                Store it as last, and update min / max.
 // Waiting for f_done first means a typed (keyboard) order's order_valid can never stop the
 // timer early. If the feed message had to wait for a keyboard message (arbiter collision),

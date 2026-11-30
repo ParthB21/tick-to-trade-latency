@@ -36,7 +36,7 @@
 //   SW[9]    kill switch (latches until reset)
 // HEX displays: tick-to-trade latency in clock cycles (1 cycle = 20 ns at 50 MHz),
 // measured from msg_start (a market message is read) to order_valid (our order leaves the
-// risk gate):   HEX5-4 last message   HEX3-2 minimum   HEX1-0 maximum   e.g. "08 07 08"
+// risk gate):   HEX5-4 last message   HEX3-2 minimum   HEX1-0 maximum   e.g. "07 06 07"
 //   "------" until the first message is measured (and after KEY[2]); 99 means 99 or more.
 //   LEDR[9] killed   LEDR[8] feed finished   LEDR[7] ask live   LEDR[6] bid live
 //   LEDR[5:0] reject flags: 5 cross, 4 short limit, 3 long limit, 2 size, 0 kill (sticky until

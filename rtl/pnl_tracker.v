@@ -31,6 +31,7 @@ module pnl_tracker (
     input                    ask_valid,
 
     output reg signed [9:0]  position,
+    output     signed [9:0]  position_next,   // position including a fill this cycle (for the risk gate)
     output reg signed [23:0] pnl
 );
     localparam BUY = 1'b0;
@@ -42,21 +43,17 @@ module pnl_tracker (
     wire signed [9:0]  qty_s    = $signed({2'b00, fill_qty});
     wire signed [23:0] cost     = $signed({10'd0, notional});
     wire        [6:0]  mid2     = best_bid + best_ask;
+    assign position_next = !fill_valid        ? position
+                         : (fill_side == BUY) ? position + qty_s
+                         :                      position - qty_s;
 
     always @(posedge clk) begin
         if (!resetn) begin
             position <= 10'sd0; cash <= 24'sd0; mark <= 6'd0; pnl <= 24'sd0;
         end else begin
             pnl <= cash + position * $signed({1'b0, mark});
-            if (fill_valid) begin
-                if (fill_side == BUY) begin
-                    position <= position + qty_s;
-                    cash     <= cash - cost;
-                end else begin
-                    position <= position - qty_s;
-                    cash     <= cash + cost;
-                end
-            end
+            position <= position_next;
+            if (fill_valid) cash <= (fill_side == BUY) ? cash - cost : cash + cost;
             if (bid_valid && ask_valid) mark <= mid2[6:1];
         end
     end

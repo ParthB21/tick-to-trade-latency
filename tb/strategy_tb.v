@@ -1,14 +1,14 @@
 // strategy_tb.v  (Pierce)
 // Drives every vector from python/gen_vectors.py through strategy.v and checks
 // the quote against the Python model. Prices are only compared when ok = 1.
-// Also checks the 2-cycle trigger -> quote_valid latency.
+// Also checks the 1-cycle trigger -> quote_valid latency.
 // Vectors cover inventory skew: position and skew_k, including the +-511/-512 extremes.
 `timescale 1ns/1ps
 module strategy_tb;
     parameter IN_FILE  = "vectors/strategy_in.hex";
     parameter EXP_FILE = "vectors/strategy_exp.hex";
     parameter MAX_VEC  = 1024;
-    localparam LATENCY = 2;
+    localparam LATENCY = 1;
 
     reg clk = 0;
     always #10 clk = ~clk;
@@ -57,7 +57,7 @@ module strategy_tb;
             trigger = 1;
             @(negedge clk);
             trigger = 0;
-            // scramble the inputs: the FSM must use its snapshot, not the live inputs
+            // scramble the inputs: the quote must be registered on the trigger, not follow them
             {bid_valid, ask_valid, best_bid, best_ask, half_spread, size, position, skew_k} = ~vin[i];
             cycles = 1;
             while (!quote_valid) begin @(negedge clk); cycles = cycles + 1; end
